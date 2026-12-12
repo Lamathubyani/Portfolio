@@ -3,26 +3,41 @@
 
     const $ = (selector, scope = document) => scope.querySelector(selector);
     const $$ = (selector, scope = document) => Array.from(scope.querySelectorAll(selector));
-    const root = document.documentElement;
 
-    /* Mobile menu */
+    const root = document.documentElement;
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    /* ------------------------------------------------------------------
+       Mobile menu
+       ------------------------------------------------------------------ */
     const menuBtn = $('#menu-btn');
     const mobileMenu = $('#mobile-menu');
 
     const setMenu = (open) => {
         menuBtn.setAttribute('aria-expanded', String(open));
-        menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
         mobileMenu.classList.toggle('open', open);
         mobileMenu.inert = !open;
         document.body.classList.toggle('menu-open', open);
     };
 
-    menuBtn.addEventListener('click', () => setMenu(menuBtn.getAttribute('aria-expanded') !== 'true'));
-    $$('#mobile-menu a').forEach((link) => link.addEventListener('click', () => setMenu(false)));
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setMenu(false); });
-    window.matchMedia('(min-width: 900px)').addEventListener('change', (e) => { if (e.matches) setMenu(false); });
+    menuBtn.addEventListener('click', () => {
+        setMenu(menuBtn.getAttribute('aria-expanded') !== 'true');
+    });
 
-    /* Theme toggle */
+    // إغلاق القائمة تلقائياً عند الضغط على أي رابط
+    $$('#mobile-menu a').forEach((link) => link.addEventListener('click', () => setMenu(false)));
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') setMenu(false);
+    });
+
+    window.matchMedia('(min-width: 960px)').addEventListener('change', (e) => {
+        if (e.matches) setMenu(false);
+    });
+
+    /* ------------------------------------------------------------------
+       Theme toggle (stored under the same "theme" key as before)
+       ------------------------------------------------------------------ */
     const themeBtn = $('#theme-toggle');
     const themeMeta = $('meta[name="theme-color"]');
 
@@ -30,7 +45,7 @@
         const dark = root.classList.contains('dark');
         themeBtn.setAttribute('aria-pressed', String(dark));
         themeBtn.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
-        if (themeMeta) themeMeta.setAttribute('content', dark ? '#0B1311' : '#F7F7F3');
+        if (themeMeta) themeMeta.setAttribute('content', dark ? '#052A21' : '#FBFCFA');
     };
 
     const readStoredTheme = () => {
@@ -44,24 +59,56 @@
             try { localStorage.setItem('theme', dark ? 'dark' : 'light'); } catch (e) { /* storage unavailable */ }
         }
         syncThemeUI();
-        window.setTimeout(() => root.classList.remove('theme-transition'), 350);
+        window.setTimeout(() => root.classList.remove('theme-transition'), 500);
     };
 
-    themeBtn.addEventListener('click', () => setTheme(!root.classList.contains('dark'), true));
+    themeBtn.addEventListener('click', () => {
+        setTheme(!root.classList.contains('dark'), true);
+        themeBtn.classList.remove('pop');
+        void themeBtn.offsetWidth; // restart the animation
+        themeBtn.classList.add('pop');
+    });
+    themeBtn.addEventListener('animationend', () => themeBtn.classList.remove('pop'), true);
+
+    // Follow the OS setting until the visitor makes an explicit choice
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
         if (!readStoredTheme()) setTheme(e.matches, false);
     });
+
     syncThemeUI();
 
-    /* Header border on scroll */
+    /* ------------------------------------------------------------------
+       Scroll: progress bar + header state
+       ------------------------------------------------------------------ */
+    const progress = $('#scroll-progress');
     const header = $('#site-header');
-    const onScroll = () => header.classList.toggle('is-scrolled', window.scrollY > 8);
-    window.addEventListener('scroll', onScroll, { passive: true });
+    let ticking = false;
+
+    const cssProgress = window.CSS && CSS.supports('animation-timeline', 'scroll()');
+
+    const onScroll = () => {
+        const scrollTop = window.scrollY || root.scrollTop;
+        const max = root.scrollHeight - root.clientHeight;
+        if (!cssProgress) progress.style.width = (max > 0 ? (scrollTop / max) * 100 : 0) + '%';
+        header.classList.toggle('is-scrolled', scrollTop > 8);
+        ticking = false;
+    };
+
+    window.addEventListener('scroll', () => {
+        if (!ticking) {
+            ticking = true;
+            window.requestAnimationFrame(onScroll);
+        }
+    }, { passive: true });
     onScroll();
 
-    /* Active section in the navigation */
+    /* ------------------------------------------------------------------
+       Active section in the navigation
+       ------------------------------------------------------------------ */
     const navLinks = $$('.nav-links a');
-    const sections = navLinks.map((a) => $(a.getAttribute('href'))).filter(Boolean);
+    const sections = navLinks
+        .map((a) => $(a.getAttribute('href')))
+        .filter(Boolean);
 
     if ('IntersectionObserver' in window && sections.length) {
         const spy = new IntersectionObserver((entries) => {
@@ -78,9 +125,15 @@
         sections.forEach((s) => spy.observe(s));
     }
 
-    /* Scroll reveal */
-    const items = $$('.reveal');
-    if ('IntersectionObserver' in window) {
+    /* ------------------------------------------------------------------
+       Scroll reveal
+       ------------------------------------------------------------------ */
+    const startReveal = () => {
+        const items = $$('.reveal');
+        if (!('IntersectionObserver' in window) || reduceMotion) {
+            items.forEach((el) => el.classList.add('is-visible'));
+            return;
+        }
         const io = new IntersectionObserver((entries) => {
             entries.forEach((entry) => {
                 if (entry.isIntersecting) {
@@ -88,42 +141,188 @@
                     io.unobserve(entry.target);
                 }
             });
-        }, { threshold: 0.1, rootMargin: '0px 0px -5% 0px' });
+        }, { threshold: 0.12, rootMargin: '0px 0px -6% 0px' });
         items.forEach((el) => io.observe(el));
+    };
+
+    /* ------------------------------------------------------------------
+       Stat counters
+       ------------------------------------------------------------------ */
+    const counters = $$('.counter');
+
+    const runCounter = (el) => {
+        const target = Number(el.getAttribute('data-target'));
+        if (reduceMotion) {
+            el.textContent = target;
+            return;
+        }
+        const duration = 1400;
+        const start = performance.now();
+        const tick = (now) => {
+            const p = Math.min((now - start) / duration, 1);
+            const eased = 1 - Math.pow(1 - p, 4);
+            el.textContent = Math.round(target * eased);
+            if (p < 1) window.requestAnimationFrame(tick);
+        };
+        window.requestAnimationFrame(tick);
+    };
+
+    const statsEl = $('#stats');
+    if (statsEl && 'IntersectionObserver' in window) {
+        const statsObserver = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (entry.isIntersecting) {
+                    counters.forEach(runCounter);
+                    statsObserver.unobserve(entry.target);
+                }
+            });
+        }, { threshold: 0.4 });
+        statsObserver.observe(statsEl);
     } else {
-        items.forEach((el) => el.classList.add('is-visible'));
+        counters.forEach((el) => { el.textContent = el.getAttribute('data-target'); });
     }
 
-    /* Copy email */
-    const copyBtn = $('#copy-btn');
-    const copyLabel = $('#copy-btn-label');
-    const email = $('#email-text').textContent.trim();
+    /* ------------------------------------------------------------------
+       Preloader exit
+       ------------------------------------------------------------------ */
+    const loader = $('#loading-screen');
+    let loaderDone = false;
 
-    const copied = () => {
-        copyBtn.classList.add('is-copied');
-        copyLabel.textContent = 'Copied';
-        window.setTimeout(() => {
-            copyBtn.classList.remove('is-copied');
-            copyLabel.textContent = 'Copy';
-        }, 2000);
+    const hideLoader = () => {
+        if (loaderDone) return;
+        loaderDone = true;
+        if (loader) {
+            loader.style.opacity = '0';
+            window.setTimeout(() => { loader.style.visibility = 'hidden'; }, 500);
+        }
+        startReveal();
     };
 
-    const legacyCopy = () => {
-        const field = document.createElement('textarea');
-        field.value = email;
-        field.setAttribute('readonly', '');
-        field.style.cssText = 'position:fixed;opacity:0;top:0;';
-        document.body.appendChild(field);
-        field.select();
-        try { if (document.execCommand('copy')) copied(); } catch (e) { /* ignore */ }
-        field.remove();
-    };
+    if (document.readyState === 'complete') hideLoader();
+    else window.addEventListener('load', hideLoader);
+    window.setTimeout(hideLoader, 4000); // safety net so the page can never stay covered
 
-    copyBtn.addEventListener('click', () => {
+
+    /* ------------------------------------------------------------------
+       Sparkles on the award caption (hover, and once when it scrolls in)
+       ------------------------------------------------------------------ */
+    const trophy = $('.trophy');
+    if (trophy && !reduceMotion) {
+        const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 0l2.6 9.4L24 12l-9.4 2.6L12 24l-2.6-9.4L0 12l9.4-2.6z"/></svg>';
+        let last = 0;
+
+        const burst = (count) => {
+            for (let i = 0; i < count; i++) {
+                const s = document.createElement('span');
+                s.className = 'sparkle';
+                s.innerHTML = STAR;
+                const size = 8 + Math.random() * 10;
+                s.style.width = s.style.height = size + 'px';
+                s.style.left = (Math.random() * 110 - 5) + '%';
+                s.style.top = (Math.random() * 140 - 20) + '%';
+                s.style.animationDelay = (Math.random() * 250) + 'ms';
+                s.addEventListener('animationend', () => s.remove());
+                trophy.appendChild(s);
+            }
+        };
+
+        trophy.addEventListener('pointerenter', () => {
+            const now = performance.now();
+            if (now - last < 700) return;
+            last = now;
+            burst(6);
+        });
+
+        if ('IntersectionObserver' in window) {
+            const once = new IntersectionObserver((entries) => {
+                if (entries[0].isIntersecting) {
+                    window.setTimeout(() => burst(8), 600);
+                    once.disconnect();
+                }
+            }, { threshold: 0.9 });
+            once.observe(trophy);
+        }
+    }
+
+    /* ------------------------------------------------------------------
+       Copy email to clipboard
+       ------------------------------------------------------------------ */
+    window.copyEmailToClipboard = function () {
+        const textToCopy = $('#email-text').innerText.trim();
+        const label = $('#copy-btn-label');
+
+        const done = () => {
+            label.innerText = 'Copied!';
+            window.setTimeout(() => { label.innerText = 'Copy'; }, 2000);
+        };
+
+        const legacyCopy = () => {
+            const field = document.createElement('textarea');
+            field.value = textToCopy;
+            field.setAttribute('readonly', '');
+            field.style.cssText = 'position:fixed;opacity:0;inset-block-start:0;';
+            document.body.appendChild(field);
+            field.select();
+            try { if (document.execCommand('copy')) done(); } catch (e) { /* ignore */ }
+            field.remove();
+        };
+
         if (navigator.clipboard && window.isSecureContext) {
-            navigator.clipboard.writeText(email).then(copied).catch(legacyCopy);
+            navigator.clipboard.writeText(textToCopy).then(done).catch(legacyCopy);
         } else {
             legacyCopy();
+        }
+    };
+
+    /* ------------------------------------------------------------------
+       Lightbox (openLightbox was referenced in the markup but never defined)
+       Usage: openLightbox('Title')  or  openLightbox('Title', 'images/certificate.png')
+       ------------------------------------------------------------------ */
+    const lightbox = $('#lightbox');
+    const lightboxTitle = $('#lightbox-title');
+    const lightboxMedia = $('#lightbox-media');
+
+    window.openLightbox = function (title, imageSrc) {
+        lightboxTitle.textContent = title;
+        lightboxMedia.replaceChildren();
+
+        if (imageSrc) {
+            const img = document.createElement('img');
+            img.src = imageSrc;
+            img.alt = title;
+            lightboxMedia.appendChild(img);
+        } else {
+            const NS = 'http://www.w3.org/2000/svg';
+            const icon = document.createElementNS(NS, 'svg');
+            icon.setAttribute('class', 'ico');
+            icon.setAttribute('aria-hidden', 'true');
+            const use = document.createElementNS(NS, 'use');
+            use.setAttribute('href', '#i-image');
+            icon.appendChild(use);
+            lightboxMedia.appendChild(icon);
+        }
+
+        if (typeof lightbox.showModal === 'function') lightbox.showModal();
+        else lightbox.setAttribute('open', '');
+    };
+
+    const closeLightbox = () => {
+        if (typeof lightbox.close === 'function') lightbox.close();
+        else lightbox.removeAttribute('open');
+    };
+
+    $('#lightbox-close').addEventListener('click', closeLightbox);
+    lightbox.addEventListener('click', (e) => {
+        if (e.target === lightbox) closeLightbox(); // click on the backdrop
+    });
+
+    // Keyboard support for clickable cards (Enter / Space)
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        const target = e.target;
+        if (target instanceof HTMLElement && target.matches('[role="button"][tabindex]')) {
+            e.preventDefault();
+            target.click();
         }
     });
 })();
