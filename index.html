@@ -361,7 +361,7 @@ footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin
       <div><span class="mono">Phone</span><a href="tel:+966542817169">+966 54 281 7169</a></div>
       <div><span class="mono">LinkedIn</span><a href="https://www.linkedin.com/in/lama-althubyani" target="_blank" rel="noopener">lama-althubyani ↗</a></div>
     </div>
-    <footer class="mono"><span>© 2026 Lama Abdulaziz Althubyani</span><a href="#top" style="text-decoration:none">Back to top ↑</a></footer>
+    <footer class="mono"><span>© 2026 Lama Abdulaziz Althubyani</span><span id="visits" hidden></span><a href="#top" style="text-decoration:none">Back to top ↑</a></footer>
   </div>
 </section>
 
@@ -460,6 +460,22 @@ const t0=performance.now();
  if(pct>=100||el>5000){document.getElementById('boot').classList.add('done');hero.classList.add('go');window.__start&&window.__start();return}
  requestAnimationFrame(bootTick)})();
 }
+</script>
+<script>
+/* visitor counter: counts each browser once, then just reads the total */
+(async () => {
+  const el = document.getElementById('visits');
+  let seen = false;
+  try { seen = !!localStorage.getItem('lama-visited'); } catch (e) {}
+  try {
+    const r = await fetch('https://abacus.jasoncameron.dev/' + (seen ? 'get' : 'hit') + '/lamathubyani-portfolio/visits');
+    if (!r.ok) return;
+    const d = await r.json();
+    try { localStorage.setItem('lama-visited', '1'); } catch (e) {}
+    el.textContent = d.value.toLocaleString('en') + ' visitors';
+    el.hidden = false;
+  } catch (e) {}
+})();
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script src="robot.js"></script>
